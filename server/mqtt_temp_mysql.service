@@ -1,12 +1,14 @@
 [Unit]
-Description=MQTT to MySQL Logger
-After=network.target
+Description=MQTT to MySQL Temperature Logger
+Wants=network-online.target
+After=network-online.target
 
 [Service]
 EnvironmentFile=/opt/temperature_RPI_DHT22_MQTT/server/mqtt_db_connect.conf
 ExecStart=/usr/bin/python3 /opt/temperature_RPI_DHT22_MQTT/server/mqtt_temp_mysql.py
 WorkingDirectory=/opt/temperature_RPI_DHT22_MQTT/server/
 Restart=always
+RestartSec=5
 User=root
 Environment=PYTHONUNBUFFERED=1
 
