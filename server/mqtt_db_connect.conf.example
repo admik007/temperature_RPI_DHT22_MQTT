@@ -1,8 +1,12 @@
-MQTT_HOST = "localhost"
-MQTT_PORT = 1883
-MQTT_TOPIC = "temp/#"
+# MQTT broker
+MQTT_HOST=localhost
+MQTT_PORT=1883
+MQTT_TOPIC="temp/#"
+MQTT_USER=
+MQTT_PASS=
 
-MYSQL_HOST = "localhost"
-MYSQL_USER = "xxxx"
-MYSQL_PASS = "xxxxxxxx"
-MYSQL_DB = "xxxxxxxxxxxxxxxx"
+# MySQL / MariaDB
+MYSQL_HOST=localhost
+MYSQL_USER=
+MYSQL_PASS=
+MYSQL_DB=
