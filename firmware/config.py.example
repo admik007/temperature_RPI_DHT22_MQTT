@@ -1,2 +1,18 @@
-SSID = 'WIFI_NETWORK'
-PASSWORD = 'WIFI_PASSWORD'
+# Wi-Fi credentials (also used by main.py for OTA)
+SSID = ""
+PASS = ""
+
+# OTA server host (used by main.py)
+HOST = ""
+
+# MQTT broker
+MQTT_HOST = ""
+MQTT_PORT = 1883
+MQTT_USER = ""
+MQTT_PASS = ""
+
+# DHT22
+DHT_PIN = 15
+
+# Deep-sleep interval
+SLEEP_TIME_MS = 40000
