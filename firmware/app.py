@@ -13,9 +13,7 @@ from machine import Pin, ADC, deepsleep, WDT
 SLEEP_TIME_MS = config.SLEEP_TIME_MS
 DHT_PIN = config.DHT_PIN
 
-DEVICE_ID = ubinascii.hexlify(machine.unique_id()).decode() if False else "".join(
-    "{:02x}".format(b) for b in machine.unique_id()
-)
+DEVICE_ID = "".join("{:02x}".format(b) for b in machine.unique_id())
 
 # ===== HARDWARE =====
 led = Pin("LED", Pin.OUT)
@@ -117,8 +115,6 @@ def mqtt_connect(topic_id, wdt):
 
         # MQTT 3.1.1 CONNECT, clean session, keepalive 60 seconds.
         flags = 0x02
-        variable_header = mqtt_encode_string("MQTT") + bytes((4,)) + struct.pack(">H", 60)
-
         payload = mqtt_encode_string(topic_id)
         if config.MQTT_USER:
             flags |= 0xC0
