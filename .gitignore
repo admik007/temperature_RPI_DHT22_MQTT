@@ -1,2 +1,5 @@
 server/mqtt_db_connect.conf
 server/web/_config.php
+
+# Device-local credentials and settings
+firmware/config.py
