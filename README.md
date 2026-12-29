@@ -1,1 +1,0 @@
-# temperature_RPI_DHT22_MQTT
