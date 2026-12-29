@@ -1,68 +1,183 @@
-import paho.mqtt.client as mqtt
+import os
 import struct
-import mysql.connector
 from datetime import datetime
 
-# ===== MySQL config =====
+import mysql.connector
+import paho.mqtt.client as mqtt
+
+
 # =========================
-# CONFIG
+# CONFIGURATION
 # =========================
 
 MQTT_HOST = os.getenv("MQTT_HOST", "localhost")
 MQTT_PORT = int(os.getenv("MQTT_PORT", "1883"))
 MQTT_TOPIC = os.getenv("MQTT_TOPIC", "temp/#")
+MQTT_USER = os.getenv("MQTT_USER", "")
+MQTT_PASS = os.getenv("MQTT_PASS", "")
 
 MYSQL_HOST = os.getenv("MYSQL_HOST", "localhost")
-MYSQL_USER = os.environ["MYSQL_USER"]
-MYSQL_PASS = os.environ["MYSQL_PASS"]
-MYSQL_DB = os.environ["MYSQL_DB"]
+MYSQL_USER = os.getenv("MYSQL_USER", "")
+MYSQL_PASS = os.getenv("MYSQL_PASS", "")
+MYSQL_DB = os.getenv("MYSQL_DB", "")
+
+if not MYSQL_USER or not MYSQL_PASS or not MYSQL_DB:
+    raise RuntimeError(
+        "MYSQL_USER, MYSQL_PASS and MYSQL_DB must be set in "
+        "server/mqtt_db_connect.conf"
+    )
+
+if bool(MQTT_USER) != bool(MQTT_PASS):
+    raise RuntimeError("MQTT_USER and MQTT_PASS must both be set, or both be empty")
 
 
+# =========================
+# MYSQL CONNECTION
+# =========================
 
-# ===== MQTT callback =====
+db = None
+cursor = None
+
+
+def connect_db():
+    """Keep one database connection and reconnect it when it drops."""
+    global db, cursor
+
+    if db is not None:
+        try:
+            db.ping(reconnect=True, attempts=3, delay=2)
+            return
+        except mysql.connector.Error as exc:
+            print("MYSQL: connection lost:", exc)
+            try:
+                db.close()
+            except Exception:
+                pass
+            db = None
+            cursor = None
+
+    db = mysql.connector.connect(
+        host=MYSQL_HOST,
+        user=MYSQL_USER,
+        password=MYSQL_PASS,
+        database=MYSQL_DB,
+        connection_timeout=10,
+        autocommit=False
+    )
+    cursor = db.cursor()
+    print("MYSQL: connected to", MYSQL_HOST, "/", MYSQL_DB)
+
+
+# =========================
+# MQTT CALLBACKS
+# =========================
+
+def on_connect(client, userdata, flags, rc):
+    if rc == 0:
+        print("MQTT: connected")
+        client.subscribe(MQTT_TOPIC)
+        print("MQTT: subscribed to", MQTT_TOPIC)
+    else:
+        print("MQTT: connection refused, rc =", rc)
+
+
 def on_message(client, userdata, msg):
-    payload = msg.payload
     topic = msg.topic
+    payload = msg.payload
+
+    print()
+    print("MQTT:", topic)
+
+    # Firmware sends exactly three signed 16-bit big-endian integers:
+    # temperature * 100, humidity * 100, CPU temperature * 100.
+    if len(payload) != 6:
+        print("ERROR: invalid payload length:", len(payload), "bytes")
+        return
+
+    parts = topic.split("/")
+    if len(parts) != 2 or parts[0] != "temp" or not parts[1]:
+        print("ERROR: unexpected MQTT topic:", topic)
+        return
+
+    full_node = parts[1]
+    try:
+        node, mac = full_node.split("_", 1)
+        if not node or not mac:
+            raise ValueError("empty node or MAC")
+    except ValueError:
+        node = full_node
+        mac = None
+
+    try:
+        temp, hum, cpu = struct.unpack(">hhh", payload)
+    except struct.error as exc:
+        print("ERROR: payload decode failed:", exc)
+        return
+
+    print(
+        "Temperature={:.2f} C, Humidity={:.2f} %, CPU={:.2f} C".format(
+            temp / 100.0, hum / 100.0, cpu / 100.0
+        )
+    )
+
+    # Keep the existing database representation and schema unchanged:
+    # values are stored as the original integer hundredths.
+    received_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     press = 0
 
-    if len(payload) == 6:
-        # Dekódovanie binárneho payloadu
-        t_raw, h_raw, c_raw = struct.unpack(">hhh", payload)
-        temp = t_raw
-        hum = h_raw
-        cpu = c_raw
-
-        print(f"{topic}: Teplota={temp:.1f}°C, Vlhkosť={hum:.1f}%, CPU={cpu:.1f}°C")
-
-        # Rozdelenie node a MAC z topicu: temp/<node>_<MAC>
-        full_node = topic.split("/")[-1]   # pico_01_AABBCCDDEEFF
-        try:
-            node, mac = full_node.split("_", 1)
-        except ValueError:
-            node = full_node
-            mac = None
-
-        date = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-
-        try:
-            conn = mysql.connector.connect(
-                host=MYSQL_HOST,
-                user=MYSQL_USER,
-                password=MYSQL_PASS,
-                database=MYSQL_DB
-            )
-            cursor = conn.cursor()
-            sql = """
-                INSERT INTO temp_hum (date,node,mac,temp,hum,press,cputemp)
-                VALUES (%s,%s,%s,%s,%s,%s,%s)
+    try:
+        connect_db()
+        cursor.execute(
             """
-            cursor.execute(sql, (date, node, mac, temp, hum, press, cpu))
-            conn.commit()
-            cursor.close()
-            conn.close()
-            print("Ulozene do MySQL")
-        except Exception as e:
-            print("Chyba MySQL:", e)
-    else:
-        print(f"{topic}: Nespravny payload ({len(payload)}B)")
+            INSERT INTO temp_hum
+                (date, node, mac, temp, hum, press, cputemp)
+            VALUES (%s, %s, %s, %s, %s, %s, %s)
+            """,
+            (received_at, node, mac, temp, hum, press, cpu)
+        )
+        db.commit()
+        print("MYSQL: stored node={}, mac={}".format(node, mac or "NULL"))
 
+    except Exception as exc:
+        if db is not None:
+            try:
+                db.rollback()
+            except Exception:
+                pass
+        print("MYSQL ERROR:", exc)
+
+
+# =========================
+# START
+# =========================
+
+def main():
+    connect_db()
+
+    client = mqtt.Client()
+
+    if MQTT_USER:
+        client.username_pw_set(MQTT_USER, MQTT_PASS)
+
+    client.on_connect = on_connect
+    client.on_message = on_message
+
+    print("Connecting MQTT {}:{} ...".format(MQTT_HOST, MQTT_PORT))
+    client.connect(MQTT_HOST, MQTT_PORT, 60)
+    client.loop_forever()
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    finally:
+        if cursor is not None:
+            try:
+                cursor.close()
+            except Exception:
+                pass
+        if db is not None:
+            try:
+                db.close()
+            except Exception:
+                pass
