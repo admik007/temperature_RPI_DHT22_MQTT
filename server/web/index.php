@@ -139,7 +139,7 @@ echo "    </select>
 
 
 
-$list_db = mysqli_query($spojenie,"SELECT * FROM $MySQL_table1 WHERE node='$db_node' AND date >= '$queryStartSql' AND date < '$queryEndSql' and temp != '' and hum != '' and press != '' order by date asc");
+$list_db = mysqli_query($spojenie,"SELECT * FROM $MySQL_table1 WHERE node='$db_node' AND date >= '$queryStartSql' AND date < '$queryEndSql' and temp IS NOT NULL and hum IS NOT NULL and press IS NOT NULL order by date asc");
 $list_db_row =  mysqli_num_rows ($list_db);
 
 $marker_body_temp = '';
