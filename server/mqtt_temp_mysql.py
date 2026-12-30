@@ -93,8 +93,8 @@ def on_message(client, userdata, msg):
     print()
     print("MQTT:", topic)
 
-    # Firmware sends exactly three signed 16-bit big-endian integers:
-    # temperature * 100, humidity * 100, CPU temperature * 100.
+    # Both firmware formats use three signed 16-bit big-endian integers:
+    # legacy: whole units; current: values multiplied by 100.
     if len(payload) != 6:
         print("ERROR: invalid payload length:", len(payload), "bytes")
         return
@@ -119,16 +119,23 @@ def on_message(client, userdata, msg):
         print("ERROR: payload decode failed:", exc)
         return
 
+    # The CPU sensor is always above 1 C in normal operation. This lets
+    # us distinguish old whole-unit payloads (e.g. CPU=30) from the current
+    # hundredths format (e.g. CPU=3000), without changing the MQTT payload.
+    legacy_format = abs(cpu) <= 100
+    divisor = Decimal(1) if legacy_format else Decimal(100)
+    payload_format = "legacy integer" if legacy_format else "hundredths"
+
+    # Store both formats consistently in the DECIMAL(7,2) columns.
+    temp_db = Decimal(temp) / divisor
+    hum_db = Decimal(hum) / divisor
+    cpu_db = Decimal(cpu) / divisor
+
     print(
-        "Temperature={:.2f} C, Humidity={:.2f} %, CPU={:.2f} C".format(
-            temp / 100.0, hum / 100.0, cpu / 100.0
+        "Payload format={}, Temperature={:.2f} C, Humidity={:.2f} %, CPU={:.2f} C".format(
+            payload_format, temp_db, hum_db, cpu_db
         )
     )
-
-    # Store measurements as decimal values in the DECIMAL(7,2) columns.
-    temp_db = Decimal(temp) / Decimal(100)
-    hum_db = Decimal(hum) / Decimal(100)
-    cpu_db = Decimal(cpu) / Decimal(100)
     now_utc = datetime.now(timezone.utc)
     if now_utc < UTC_CUTOVER:
         # Keep the existing local-time format until the New Year cutover.
