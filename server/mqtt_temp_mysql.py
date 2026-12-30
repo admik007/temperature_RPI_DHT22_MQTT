@@ -1,5 +1,6 @@
 import os
 import struct
+from decimal import Decimal
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 
@@ -124,15 +125,17 @@ def on_message(client, userdata, msg):
         )
     )
 
-    # Keep the existing database representation and schema unchanged:
-    # values are stored as the original integer hundredths.
+    # Store measurements as decimal values in the DECIMAL(7,2) columns.
+    temp_db = Decimal(temp) / Decimal(100)
+    hum_db = Decimal(hum) / Decimal(100)
+    cpu_db = Decimal(cpu) / Decimal(100)
     now_utc = datetime.now(timezone.utc)
     if now_utc < UTC_CUTOVER:
         # Keep the existing local-time format until the New Year cutover.
         received_at = now_utc.astimezone(LOCAL_TIMEZONE).strftime("%Y-%m-%d %H:%M:%S")
     else:
         received_at = now_utc.strftime("%Y-%m-%d %H:%M:%S")
-    press = 0
+    press_db = Decimal("0.00")
 
     try:
         connect_db()
@@ -142,7 +145,7 @@ def on_message(client, userdata, msg):
                 (date, node, mac, temp, hum, press, cputemp)
             VALUES (%s, %s, %s, %s, %s, %s, %s)
             """,
-            (received_at, node, mac, temp, hum, press, cpu)
+            (received_at, node, mac, temp_db, hum_db, press_db, cpu_db)
         )
         db.commit()
         print("MYSQL: stored node={}, mac={}".format(node, mac or "NULL"))
