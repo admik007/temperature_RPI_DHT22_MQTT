@@ -1,6 +1,6 @@
 import os
 import struct
-from datetime import datetime
+from datetime import datetime, timezone
 
 import mysql.connector
 import paho.mqtt.client as mqtt
@@ -122,7 +122,7 @@ def on_message(client, userdata, msg):
 
     # Keep the existing database representation and schema unchanged:
     # values are stored as the original integer hundredths.
-    received_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    received_at = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
     press = 0
 
     try:
