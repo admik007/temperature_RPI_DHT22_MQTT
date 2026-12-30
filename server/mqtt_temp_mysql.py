@@ -1,6 +1,7 @@
 import os
 import struct
 from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 
 import mysql.connector
 import paho.mqtt.client as mqtt
@@ -9,6 +10,9 @@ import paho.mqtt.client as mqtt
 # =========================
 # CONFIGURATION
 # =========================
+
+LOCAL_TIMEZONE = ZoneInfo("Europe/Bratislava")
+UTC_CUTOVER = datetime(2027, 1, 1, tzinfo=LOCAL_TIMEZONE).astimezone(timezone.utc)
 
 MQTT_HOST = os.getenv("MQTT_HOST", "localhost")
 MQTT_PORT = int(os.getenv("MQTT_PORT", "1883"))
@@ -122,7 +126,12 @@ def on_message(client, userdata, msg):
 
     # Keep the existing database representation and schema unchanged:
     # values are stored as the original integer hundredths.
-    received_at = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+    now_utc = datetime.now(timezone.utc)
+    if now_utc < UTC_CUTOVER:
+        # Keep the existing local-time format until the New Year cutover.
+        received_at = now_utc.astimezone(LOCAL_TIMEZONE).strftime("%Y-%m-%d %H:%M:%S")
+    else:
+        received_at = now_utc.strftime("%Y-%m-%d %H:%M:%S")
     press = 0
 
     try:
