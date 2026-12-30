@@ -1,4 +1,11 @@
 <?php
+date_default_timezone_set('Europe/Bratislava');
+
+$localTimezone = new DateTimeZone('Europe/Bratislava');
+$utcTimezone = new DateTimeZone('UTC');
+$utcCutover = new DateTimeImmutable('2027-01-01 00:00:00', $localTimezone)
+    ->setTimezone($utcTimezone);
+
 @include"_config.php";
 
 if (isset($_GET["room"])) $room=$_GET["room"];
@@ -26,6 +33,29 @@ if (isset($_GET["minute"])) $minute=$_GET["minute"];
 if (empty($_GET["second"])) $second=Date("s");
 if (isset($_GET["second"])) $second=$_GET["second"];
 
+// Validate the selected local calendar date.
+if (!checkdate((int)$month, (int)$day, (int)$year)) {
+ $now = new DateTimeImmutable('now', $localTimezone);
+ $day = $now->format('d');
+ $month = $now->format('m');
+ $year = $now->format('Y');
+}
+
+$selectedDate = sprintf('%04d-%02d-%02d', (int)$year, (int)$month, (int)$day);
+$localStart = new DateTimeImmutable($selectedDate . ' 00:00:00', $localTimezone);
+$localEnd = $localStart->modify('+1 day');
+
+// Historical rows (through 2026-12-31) remain local wall-clock values.
+// Rows from 2027-01-01 onward are stored as UTC.
+if ($localStart < $utcCutover) {
+ $queryStart = $localStart;
+ $queryEnd = $localEnd;
+ $recordTimezone = $localTimezone;
+} else {
+ $queryStart = $localStart->setTimezone($utcTimezone);
+ $queryEnd = $localEnd->setTimezone($utcTimezone);
+ $recordTimezone = $utcTimezone;
+}
 
 $self = $_SERVER["PHP_SELF"];
 ?>
@@ -60,7 +90,10 @@ $self = $_SERVER["PHP_SELF"];
 
 <?php
 
-$list_db_node = mysqli_query($spojenie,"SELECT DISTINCT(node) FROM $MySQL_table1 WHERE date like '$year-$month-$day%' order by node asc");
+$queryStartSql = mysqli_real_escape_string($spojenie, $queryStart->format('Y-m-d H:i:s'));
+$queryEndSql = mysqli_real_escape_string($spojenie, $queryEnd->format('Y-m-d H:i:s'));
+
+$list_db_node = mysqli_query($spojenie,"SELECT DISTINCT(node) FROM $MySQL_table1 WHERE date >= '$queryStartSql' AND date < '$queryEndSql' order by node asc");
 $list_db_node_row = mysqli_num_rows ($list_db_node);
 
 if ( $nodes == '' ) {
@@ -106,7 +139,7 @@ echo "    </select>
 
 
 
-$list_db = mysqli_query($spojenie,"SELECT * FROM $MySQL_table1 WHERE node='$db_node' AND date like '$year-$month-$day%' and temp != '' and hum != '' and press != '' order by date asc");
+$list_db = mysqli_query($spojenie,"SELECT * FROM $MySQL_table1 WHERE node='$db_node' AND date >= '$queryStartSql' AND date < '$queryEndSql' and temp != '' and hum != '' and press != '' order by date asc");
 $list_db_row =  mysqli_num_rows ($list_db);
 
 $marker_body_temp = '';
@@ -117,11 +150,9 @@ $marker_body_cpu = '';
 
 for ($i = 1; $i <= $list_db_row; $i++) {
  $entries = mysqli_fetch_array ($list_db);
- $date = $entries['date'];
- $date = mb_substr($date, 0, 16);
- $date = str_replace(" ",", ",$date);
- $date = str_replace("-",", ",$date);
- $date = str_replace(":",", ",$date);
+ $recordDate = new DateTimeImmutable($entries['date'], $recordTimezone);
+ $recordDate = $recordDate->setTimezone($localTimezone);
+ $date = $recordDate->format('Y,n,j,G,i');
 
 
  $temp = str_replace(",","",$entries['temp']);
